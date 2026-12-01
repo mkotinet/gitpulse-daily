@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.danmin.gitpulse</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/node</string>
+    <string>/Users/kotinet/Documents/gitpulse-daily/mac-collector/collect.mjs</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>GITPULSE_URL</key>
+    <string>https://gitpulse.danminlove.com</string>
+    <key>COLLECTOR_SECRET</key>
+    <string>REPLACE_WITH_COLLECTOR_SECRET</string>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>23</integer>
+    <key>Minute</key>
+    <integer>40</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>/tmp/gitpulse-collector.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/gitpulse-collector.err.log</string>
+</dict>
+</plist>
