@@ -1,0 +1,23 @@
+{
+  "version": "1.0.0",
+  "build": "20261201_1710",
+  "name": "GitPulse Daily (깃펄스 데일리)",
+  "releaseNotes": "시놀로지 DS1019+ 하이브리드 GitHub 트렌딩·성향 스냅샷 PWA 정식 론칭",
+  "features": [
+    {
+      "icon": "🧭",
+      "title": "내 NAS 성향 + Gemini AI 맞춤 큐레이션",
+      "desc": "DS1019+/DS920+ 설치 앱 6대 카테고리 유사 추천과 Gemini 확장 3대 트랙 자동 매칭"
+    },
+    {
+      "icon": "📸",
+      "title": "초경량 하이브리드 스냅샷 & 00:00 KST 브리핑",
+      "desc": "Mac ego-browser 실사 촬영 우선 적용, 미가동 시 DS1019+ API+OG 프리뷰 무장애 폴백"
+    },
+    {
+      "icon": "📱",
+      "title": "모바일 바텀시트 & PC 와이드·Zen 모드",
+      "desc": "상단바 접기(Alt+H), 100vw×100vh 전체화면(Alt+F), 자정 자동 전환 및 웹 알림 지원"
+    }
+  ]
+}
