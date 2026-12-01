@@ -1,8 +1,8 @@
-const CACHE_NAME = "gitpulse-v1.0.0";
+const CACHE_NAME = "gitpulse-v1.1.0";
 const APP_SHELL = [
   "/",
-  "/static/style.css?v=1.0.0",
-  "/static/app.js?v=1.0.0",
+  "/static/style.css?v=1.1.0",
+  "/static/app.js?v=1.1.0",
   "/icons/icon-192.png",
   "/icons/icon-512.png"
 ];

@@ -41,6 +41,7 @@ export function createStore(dataDir) {
   const feedbackFile = path.join(rootDir, "feedback.json");
   const auditFile = path.join(rootDir, "audit.json");
   const subsFile = path.join(rootDir, "push-subscriptions.json");
+  const archiveIndexFile = path.join(rootDir, "archive-index.json");
 
   let writeChain = Promise.resolve();
   const serialized = (fn) => {
@@ -55,6 +56,30 @@ export function createStore(dataDir) {
     }
   }
 
+  async function upsertArchiveIndex(dateStr, edition) {
+    const index = await readJsonSafe(archiveIndexFile, { byDate: {} });
+    index.byDate = index.byDate || {};
+    index.byDate[dateStr] = (edition.items || []).map((it) => ({
+      date: dateStr,
+      fullName: it.fullName,
+      htmlUrl: it.htmlUrl,
+      homepage: it.homepage || "",
+      category: it.category || "기타",
+      trackType: it.trackType || "nas-match",
+      language: it.language || "Unknown",
+      stars: Number(it.stars || 0),
+      aiScore: Number(it.aiScore || 0),
+      summaryKo: it.summaryKo || it.description || "",
+      fitReasonKo: it.fitReasonKo || "",
+      deployHint: it.deployHint || "",
+      features: Array.isArray(it.features) ? it.features : [],
+      usageSteps: Array.isArray(it.usageSteps) ? it.usageSteps : [],
+      youtubeSource: it.youtubeSource || null,
+      snapshotPruned: Boolean(it.snapshotPruned),
+    }));
+    await writeJsonAtomic(archiveIndexFile, index);
+  }
+
   return {
     rootDir,
     snapshotsDir,
@@ -62,7 +87,10 @@ export function createStore(dataDir) {
     async saveEdition(dateStr, edition) {
       assertValidDate(dateStr);
       const filePath = path.join(editionsDir, `${dateStr}.json`);
-      return serialized(() => writeJsonAtomic(filePath, edition));
+      return serialized(async () => {
+        await writeJsonAtomic(filePath, edition);
+        await upsertArchiveIndex(dateStr, edition);
+      });
     },
 
     async getEdition(dateStr) {
@@ -189,6 +217,117 @@ export function createStore(dataDir) {
         await writeJsonAtomic(subsFile, list);
         return list.length;
       });
+    },
+
+    async pruneOldSnapshots(keepDates = []) {
+      const keepSet = new Set((keepDates || []).filter((d) => DATE_RE.test(d)));
+      return serialized(async () => {
+        const removedDates = [];
+        try {
+          const dirs = await fs.readdir(snapshotsDir, { withFileTypes: true });
+          for (const d of dirs) {
+            if (!d.isDirectory() || !DATE_RE.test(d.name)) continue;
+            if (keepSet.has(d.name)) continue;
+            await fs.rm(path.join(snapshotsDir, d.name), { recursive: true, force: true });
+            removedDates.push(d.name);
+
+            const edPath = path.join(editionsDir, `${d.name}.json`);
+            const ed = await readJsonSafe(edPath, null);
+            if (ed && Array.isArray(ed.items)) {
+              ed.items = ed.items.map((item) => ({
+                ...item,
+                snapshotUrl: "",
+                snapshotPruned: true,
+              }));
+              await writeJsonAtomic(edPath, ed);
+              await upsertArchiveIndex(d.name, ed);
+            }
+          }
+        } catch (err) {
+          if (err?.code !== "ENOENT") throw err;
+        }
+        return { removedDates, keptDates: Array.from(keepSet) };
+      });
+    },
+
+    async searchArchive({ q = "", track = "all", category = "all", date = "", limit = 100 } = {}) {
+      let index = await readJsonSafe(archiveIndexFile, null);
+      if (!index || !index.byDate) {
+        // Rebuild lazily from existing editions if index hasn't been created yet
+        const dates = await this.listEditionDates();
+        const rebuilt = { byDate: {} };
+        for (const d of dates) {
+          const ed = await this.getEdition(d);
+          if (ed) {
+            rebuilt.byDate[d] = (ed.items || []).map((it) => ({ ...it, date: d }));
+          }
+        }
+        index = rebuilt;
+      }
+
+      const needle = String(q || "").trim().toLowerCase();
+      const dateEntries = Object.keys(index.byDate).sort((a, b) => b.localeCompare(a));
+      const matched = [];
+
+      for (const d of dateEntries) {
+        if (date && d !== date) continue;
+        for (const item of index.byDate[d] || []) {
+          if (track !== "all" && item.trackType !== track) continue;
+          if (category !== "all" && item.category !== category) continue;
+          if (needle) {
+            const hay = [
+              item.fullName,
+              item.category,
+              item.language,
+              item.summaryKo,
+              item.fitReasonKo,
+              item.deployHint,
+              ...(item.features || []),
+              ...(item.usageSteps || []),
+              item.youtubeSource?.videoTitle || "",
+            ]
+              .join(" ")
+              .toLowerCase();
+            if (!hay.includes(needle)) continue;
+          }
+          matched.push(item);
+        }
+      }
+
+      const max = Math.max(1, Math.min(300, Number(limit) || 100));
+      return {
+        total: matched.length,
+        dates: dateEntries,
+        items: matched.slice(0, max),
+      };
+    },
+
+    async getStorageStats() {
+      let snapshotDirs = 0;
+      let snapshotFiles = 0;
+      let snapshotBytes = 0;
+      try {
+        const dirs = await fs.readdir(snapshotsDir, { withFileTypes: true });
+        for (const d of dirs) {
+          if (!d.isDirectory()) continue;
+          snapshotDirs++;
+          const files = await fs.readdir(path.join(snapshotsDir, d.name));
+          for (const f of files) {
+            const st = await fs.stat(path.join(snapshotsDir, d.name, f)).catch(() => null);
+            if (st?.isFile()) {
+              snapshotFiles++;
+              snapshotBytes += st.size;
+            }
+          }
+        }
+      } catch {}
+      const dates = await this.listEditionDates();
+      return {
+        editionDays: dates.length,
+        snapshotDirs,
+        snapshotFiles,
+        snapshotMB: Number((snapshotBytes / (1024 * 1024)).toFixed(2)),
+      };
     },
   };
 }

@@ -46,7 +46,7 @@ function sendJson(res, status, data, extraHeaders = {}) {
   res.end(body);
 }
 
-async function readJsonBody(req, maxBytes = 15 * 1024 * 1024) {
+async function readJsonBody(req, maxBytes = 25 * 1024 * 1024) {
   const chunks = [];
   let total = 0;
   for await (const chunk of req) {
@@ -84,8 +84,21 @@ export async function createAppServer(options = {}) {
   const enableScheduler = options.enableScheduler ?? true;
 
   const store = createStore(dataDir);
-  if (!(await store.getPreferences())) {
+  const existingPrefs = await store.getPreferences();
+  if (!existingPrefs) {
     await store.savePreferences(DEFAULT_PREFERENCES);
+  } else {
+    const existingIds = new Set((existingPrefs.tracks || []).map((t) => t.id));
+    const missingTracks = DEFAULT_PREFERENCES.tracks.filter((t) => !existingIds.has(t.id));
+    if (missingTracks.length > 0 || !existingPrefs.perCategoryCount) {
+      await store.savePreferences({
+        ...DEFAULT_PREFERENCES,
+        ...existingPrefs,
+        perCategoryCount: existingPrefs.perCategoryCount || DEFAULT_PREFERENCES.perCategoryCount,
+        maxItemsPerDay: Math.max(Number(existingPrefs.maxItemsPerDay || 0), DEFAULT_PREFERENCES.maxItemsPerDay),
+        tracks: [...(existingPrefs.tracks || []), ...missingTracks],
+      });
+    }
   }
 
   const githubClient = options.githubClient ?? createGitHubClient();
@@ -136,7 +149,24 @@ export async function createAppServer(options = {}) {
         });
       }
 
-      // 2. Public Editions & Snapshots
+      // 2. Public Editions, Archive Search & Snapshots
+      if (method === "GET" && pathname === "/api/archive/search") {
+        const result = await store.searchArchive({
+          q: urlObj.searchParams.get("q") || "",
+          track: urlObj.searchParams.get("track") || "all",
+          category: urlObj.searchParams.get("category") || "all",
+          date: urlObj.searchParams.get("date") || "",
+          limit: urlObj.searchParams.get("limit") || "120",
+        });
+        const storage = await store.getStorageStats();
+        return sendJson(res, 200, { ...result, storage });
+      }
+
+      if (method === "GET" && pathname === "/api/storage") {
+        const storage = await store.getStorageStats();
+        return sendJson(res, 200, storage);
+      }
+
       if (method === "GET" && pathname === "/api/editions") {
         const dates = await store.listEditionDates();
         return sendJson(res, 200, {
@@ -260,8 +290,19 @@ export async function createAppServer(options = {}) {
         }
         const body = await readJsonBody(req, 16 * 1024);
         const dateStr = body.date || getKSTDateString();
-        const edition = await snapshotService.publishEdition(dateStr);
+        const edition = await snapshotService.publishEdition(dateStr, { force: body.force !== false });
         return sendJson(res, 200, { ok: true, date: edition.date, count: edition.items.length });
+      }
+
+      if (method === "POST" && pathname === "/api/admin/prune-snapshots") {
+        if (!auth.isAdminAuthorized(req)) {
+          return sendJson(res, 401, { error: "관리자 인증이 필요합니다." });
+        }
+        const body = await readJsonBody(req, 16 * 1024);
+        const keepDate = body.keepDate || getKSTDateString();
+        const result = await store.pruneOldSnapshots([keepDate]);
+        const storage = await store.getStorageStats();
+        return sendJson(res, 200, { ok: true, ...result, storage });
       }
 
       if (method === "GET" && pathname === "/api/admin/audit") {

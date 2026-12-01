@@ -21,9 +21,9 @@ try {
     let lastError = "";
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        await page.goto(item.targetUrl, { timeout: 22000 });
-        await page.waitForLoadState("load", { timeout: 10000 }).catch(() => {});
-        await page.waitForTimeout(800);
+        await page.goto(item.targetUrl, { timeout: 20000 });
+        await page.waitForLoadState("load", { timeout: 8000 }).catch(() => {});
+        await page.waitForTimeout(450);
         await page.screenshot({ path: item.outPath });
         ok = true;
         break;
@@ -116,7 +116,7 @@ export async function runCollector({
 
   try {
     const script = buildEgoScript(jobs);
-    await runCommand("ego-browser", ["nodejs"], script, 240_000);
+    await runCommand("ego-browser", ["nodejs"], script, 360_000);
 
     const uploadItems = [];
     for (const job of jobs) {
@@ -138,6 +138,9 @@ export async function runCollector({
         summaryKo: job.summaryKo,
         fitReasonKo: job.fitReasonKo,
         deployHint: job.deployHint,
+        features: job.features,
+        usageSteps: job.usageSteps,
+        youtubeSource: job.youtubeSource,
         curatorMode: job.curatorMode,
         screenshotBase64: buffer.toString("base64"),
         screenshotExt: ext,

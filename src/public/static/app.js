@@ -1,7 +1,10 @@
-const APP_VERSION = "1.0.0";
+const APP_VERSION = "1.1.0";
 
 const state = {
   edition: null,
+  archiveItems: null,
+  archiveTotal: 0,
+  storageStats: null,
   dates: [],
   activeDate: "",
   activeTrack: "all",
@@ -120,11 +123,13 @@ async function checkDateTransition() {
 
 async function loadDatesAndEdition(targetDate = "latest") {
   try {
-    const datesResp = await fetch("/api/editions");
+    const [datesResp, storageResp] = await Promise.all([fetch("/api/editions"), fetch("/api/storage")]);
     if (datesResp.ok) {
       const data = await datesResp.json();
       state.dates = data.dates || [];
-      renderDateSelect();
+    }
+    if (storageResp.ok) {
+      state.storageStats = await storageResp.json();
     }
     const edResp = await fetch(`/api/editions/${encodeURIComponent(targetDate)}`);
     if (!edResp.ok) throw new Error("로드 실패");
@@ -139,6 +144,26 @@ async function loadDatesAndEdition(targetDate = "latest") {
   }
 }
 
+async function loadArchiveSearch() {
+  try {
+    const params = new URLSearchParams({
+      q: state.searchQuery.trim(),
+      category: state.activeCategory,
+      limit: "150",
+    });
+    const resp = await fetch(`/api/archive/search?${params.toString()}`);
+    if (!resp.ok) throw new Error("아카이브 검색 실패");
+    const data = await resp.json();
+    state.archiveItems = data.items || [];
+    state.archiveTotal = data.total || 0;
+    state.storageStats = data.storage || state.storageStats;
+    renderCategoryChips();
+    renderCards();
+  } catch {
+    showToast("아카이브 검색에 실패했습니다.");
+  }
+}
+
 function renderDateSelect() {
   const sel = document.getElementById("dateSelect");
   if (!sel) return;
@@ -149,6 +174,10 @@ function renderDateSelect() {
 }
 
 function getFilteredItems() {
+  if (state.activeTrack === "archive") {
+    return state.archiveItems || [];
+  }
+
   const items = state.edition?.items || [];
   const fb = state.edition?.feedback || {};
   const q = state.searchQuery.trim().toLowerCase();
@@ -158,10 +187,22 @@ function getFilteredItems() {
     if (itemFb?.vote === "down") return false;
     if (state.activeTrack === "nas-match" && item.trackType !== "nas-match") return false;
     if (state.activeTrack === "gemini-expand" && item.trackType !== "gemini-expand") return false;
+    if (state.activeTrack === "youtube-pick" && item.trackType !== "youtube-pick") return false;
     if (state.activeTrack === "bookmarked" && !itemFb?.bookmarked) return false;
     if (state.activeCategory !== "all" && item.category !== state.activeCategory) return false;
     if (q) {
-      const hay = `${item.fullName} ${item.category} ${item.language} ${item.summaryKo} ${item.fitReasonKo}`.toLowerCase();
+      const hay = [
+        item.fullName,
+        item.category,
+        item.language,
+        item.summaryKo,
+        item.fitReasonKo,
+        ...(item.features || []),
+        ...(item.usageSteps || []),
+        item.youtubeSource?.videoTitle || "",
+      ]
+        .join(" ")
+        .toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -171,8 +212,9 @@ function getFilteredItems() {
 function renderCategoryChips() {
   const wrap = document.getElementById("categoryChips");
   if (!wrap) return;
+  const sourceItems = state.activeTrack === "archive" ? state.archiveItems || [] : state.edition?.items || [];
   const cats = new Set(["all"]);
-  for (const item of state.edition?.items || []) {
+  for (const item of sourceItems) {
     if (item.category) cats.add(item.category);
   }
   wrap.innerHTML = Array.from(cats)
@@ -184,20 +226,37 @@ function renderCategoryChips() {
     .join("");
 }
 
+function trackLabel(trackType) {
+  if (trackType === "nas-match") return "⭐ NAS 유사";
+  if (trackType === "youtube-pick") return "🎥 유튜브 추천";
+  return "✨ Gemini 추천";
+}
+
 function renderCards() {
   const grid = document.getElementById("cardsGrid");
   const items = getFilteredItems();
   const fb = state.edition?.feedback || {};
-  const egoCount = (state.edition?.items || []).filter((i) => i.snapshotSource === "ego-browser").length;
-  const totalCount = (state.edition?.items || []).length;
+  const isArchiveMode = state.activeTrack === "archive";
 
-  document.getElementById("editionMetaText").textContent =
-    `📅 ${state.edition?.date || getKSTDateString()} · 상태: ${state.edition?.status || "ready"} (${state.edition?.mode || "hybrid"})`;
-  document.getElementById("snapshotStatsText").textContent =
-    `표시 ${items.length}/${totalCount}개 · ego-browser 실사 ${egoCount}건`;
+  const st = state.storageStats;
+  const storageInfo = st ? ` · 보관 ${st.editionDays}일 / 스냅샷 ${st.snapshotMB}MB` : "";
+
+  if (isArchiveMode) {
+    document.getElementById("editionMetaText").textContent =
+      `📚 일별 아카이브 통합 검색 (스냅샷 이미지 제외 · 텍스트 리스트 보존)`;
+    document.getElementById("snapshotStatsText").textContent =
+      `검색 결과 ${items.length}/${state.archiveTotal}건${storageInfo}`;
+  } else {
+    const egoCount = (state.edition?.items || []).filter((i) => i.snapshotSource === "ego-browser").length;
+    const totalCount = (state.edition?.items || []).length;
+    document.getElementById("editionMetaText").textContent =
+      `📅 ${state.edition?.date || getKSTDateString()} · 상태: ${state.edition?.status || "ready"} (${state.edition?.mode || "hybrid"})`;
+    document.getElementById("snapshotStatsText").textContent =
+      `표시 ${items.length}/${totalCount}개 · ego-browser 실사 ${egoCount}건${storageInfo}`;
+  }
 
   if (items.length === 0) {
-    grid.innerHTML = `<div class="repo-card"><div class="card-body"><p class="muted">조건에 맞는 스냅샷이 없습니다. 검색어를 비우거나 관리자 메뉴에서 즉시 생성해 보세요.</p></div></div>`;
+    grid.innerHTML = `<div class="repo-card"><div class="card-body"><p class="muted">조건에 맞는 추천 앱이 없습니다. 검색어나 필터를 조정해 보세요.</p></div></div>`;
     return;
   }
 
@@ -205,24 +264,36 @@ function renderCards() {
     .map((item) => {
       const itemFb = fb[item.fullName] || {};
       const isEgo = item.snapshotSource === "ego-browser";
-      const thumb = item.snapshotUrl
-        ? `<img class="card-thumb" src="${escapeHtml(item.snapshotUrl)}" alt="${escapeHtml(item.fullName)} 스냅샷" loading="lazy">`
-        : `<div class="card-thumb-fallback">${escapeHtml(item.fullName)}</div>`;
-      const trackTag = item.trackType === "nas-match" ? "⭐ NAS 유사" : "✨ Gemini 추천";
+      const showThumb = !isArchiveMode && item.snapshotUrl;
+      const thumbSection = isArchiveMode
+        ? ""
+        : `<div class="card-thumb-wrap" data-action="open-detail" data-repo="${escapeHtml(item.fullName)}">
+            ${
+              showThumb
+                ? `<img class="card-thumb" src="${escapeHtml(item.snapshotUrl)}" alt="${escapeHtml(item.fullName)} 스냅샷" loading="lazy">`
+                : `<div class="card-thumb-fallback">${item.snapshotPruned ? "🗂️ 과거 일자 스냅샷 정리됨 (리스트 보관)" : escapeHtml(item.fullName)}</div>`
+            }
+            <span class="source-badge ${isEgo ? "source-ego" : "source-api"}">${
+              item.snapshotPruned ? "🗂️ 아카이브" : isEgo ? "🖥️ ego-browser 실사" : "⚡ API 프리뷰"
+            }</span>
+            <span class="score-badge">${escapeHtml(item.aiScore ?? 85)}점</span>
+          </div>`;
+
+      const ytBadge = item.youtubeSource?.videoTitle
+        ? `<div class="yt-badge">🎥 ${escapeHtml(item.youtubeSource.channelName)}: ${escapeHtml(item.youtubeSource.videoTitle)}</div>`
+        : "";
 
       return `
         <article class="repo-card" data-repo="${escapeHtml(item.fullName)}">
-          <div class="card-thumb-wrap" data-action="open-detail" data-repo="${escapeHtml(item.fullName)}">
-            ${thumb}
-            <span class="source-badge ${isEgo ? "source-ego" : "source-api"}">${isEgo ? "🖥️ ego-browser 실사" : "⚡ API 프리뷰"}</span>
-            <span class="score-badge">${escapeHtml(item.aiScore ?? 85)}점</span>
-          </div>
+          ${thumbSection}
           <div class="card-body">
             <div class="card-title-row">
               <h3 class="card-title">${escapeHtml(item.fullName)}</h3>
+              ${isArchiveMode && item.date ? `<span class="badge-pill">${escapeHtml(item.date)}</span>` : ""}
             </div>
+            ${ytBadge}
             <div class="card-meta">
-              <span>${escapeHtml(trackTag)}</span>
+              <span>${escapeHtml(trackLabel(item.trackType))}</span>
               <span>· ${escapeHtml(item.category)}</span>
               <span>· ★ ${Number(item.stars || 0).toLocaleString()}</span>
               <span>· ${escapeHtml(item.language || "N/A")}</span>
@@ -230,6 +301,7 @@ function renderCards() {
             <p class="card-summary">${escapeHtml(item.summaryKo || item.description)}</p>
             <p class="card-fit">${escapeHtml(item.fitReasonKo || "")}</p>
             <div class="card-actions">
+              <button type="button" class="btn-sm btn-summary" data-action="open-summary" data-repo="${escapeHtml(item.fullName)}" data-date="${escapeHtml(item.date || state.activeDate)}">📖 요약</button>
               <button type="button" class="btn-sm" data-action="vote" data-vote="up" data-repo="${escapeHtml(item.fullName)}">${itemFb.vote === "up" ? "👍 관심됨" : "👍 관심"}</button>
               <button type="button" class="btn-sm" data-action="vote" data-vote="bookmark" data-repo="${escapeHtml(item.fullName)}">${itemFb.bookmarked ? "🔖 저장됨" : "🔖 저장"}</button>
               <button type="button" class="btn-sm" data-action="vote" data-vote="down" data-repo="${escapeHtml(item.fullName)}">👎 제외</button>
@@ -241,8 +313,65 @@ function renderCards() {
     .join("");
 }
 
+function findItemByRepo(repoFullName, dateHint = "") {
+  if (state.activeTrack === "archive" && Array.isArray(state.archiveItems)) {
+    const found = state.archiveItems.find((i) => i.fullName === repoFullName && (!dateHint || i.date === dateHint));
+    if (found) return found;
+  }
+  return (state.edition?.items || []).find((i) => i.fullName === repoFullName) || null;
+}
+
+function openSummaryModal(repoFullName, dateHint = "") {
+  const item = findItemByRepo(repoFullName, dateHint);
+  if (!item) return;
+
+  const features = Array.isArray(item.features) && item.features.length > 0
+    ? item.features
+    : [`${item.category} 분야 오픈소스 프로젝트`, item.summaryKo || item.description || "핵심 기능 정보"];
+
+  const usageSteps = Array.isArray(item.usageSteps) && item.usageSteps.length > 0
+    ? item.usageSteps
+    : [item.deployHint || "GitHub 저장소의 README 및 docker-compose 설정을 확인해 배포하세요."];
+
+  document.getElementById("summaryModalTitle").textContent = `📖 ${item.fullName} 요약`;
+  document.getElementById("summaryModalBody").innerHTML = `
+    <div class="summary-section">
+      <h4>📌 한눈에 보기</h4>
+      <p style="margin:0;">${escapeHtml(item.summaryKo || item.description)}</p>
+      <p class="card-fit" style="margin-top:8px;">${escapeHtml(item.fitReasonKo || "")}</p>
+    </div>
+    <div class="summary-section">
+      <h4>✨ 주요 기능</h4>
+      <ul class="summary-list">
+        ${features.map((f) => `<li>${escapeHtml(f)}</li>`).join("")}
+      </ul>
+    </div>
+    <div class="summary-section">
+      <h4>🛠️ 설치 및 사용 방법</h4>
+      <ul class="summary-list">
+        ${usageSteps.map((s) => (s.startsWith("실행 명령:") ? `<li class="summary-code">${escapeHtml(s.replace(/^실행 명령:\s*/, ""))}</li>` : `<li>${escapeHtml(s)}</li>`)).join("")}
+      </ul>
+    </div>
+    <div class="summary-section">
+      <h4>🐳 NAS / 실무 활용 팁</h4>
+      <p class="muted" style="margin:0;">${escapeHtml(item.deployHint || "Docker Compose 또는 CLI 실행 지원")}</p>
+      ${
+        item.youtubeSource?.videoUrl
+          ? `<p style="margin:8px 0 0;"><a class="btn-sm" style="text-decoration:none;display:inline-flex;align-items:center;" href="${escapeHtml(item.youtubeSource.videoUrl)}" target="_blank" rel="noopener noreferrer">🎥 유튜브 추천 영상 보기 (${escapeHtml(item.youtubeSource.channelName)}) ↗</a></p>`
+          : ""
+      }
+    </div>
+  `;
+
+  document.getElementById("summaryModalActions").innerHTML = `
+    <a class="btn-primary" style="text-decoration:none;display:inline-flex;align-items:center;" href="${escapeHtml(item.htmlUrl)}" target="_blank" rel="noopener noreferrer">GitHub 열기 ↗</a>
+    <button class="btn-ghost" type="button" data-action="close-summary">닫기</button>
+  `;
+  document.getElementById("modalSummary").showModal();
+}
+
 function openDetail(repoFullName) {
-  const item = (state.edition?.items || []).find((i) => i.fullName === repoFullName);
+  const item = findItemByRepo(repoFullName);
   if (!item) return;
   state.selectedRepo = item;
 
@@ -258,7 +387,8 @@ function openDetail(repoFullName) {
   if (window.innerWidth <= 768) {
     document.getElementById("detailSheetBody").innerHTML = html;
     document.getElementById("detailSheetActions").innerHTML = `
-      <a class="btn-primary" style="text-decoration:none;display:inline-flex;align-items:center;" href="${escapeHtml(item.htmlUrl)}" target="_blank" rel="noopener noreferrer">GitHub 열기 ↗</a>
+      <button type="button" class="btn-ghost" data-action="open-summary" data-repo="${escapeHtml(item.fullName)}">📖 기능·사용법</button>
+      <a class="btn-primary" style="text-decoration:none;display:inline-flex;align-items:center;" href="${escapeHtml(item.htmlUrl)}" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
       <button type="button" class="btn-ghost" data-action="close-detail">닫기</button>
     `;
     document.getElementById("detailSheetBackdrop").classList.remove("hidden");
@@ -266,7 +396,8 @@ function openDetail(repoFullName) {
   } else {
     document.getElementById("desktopInspectorBody").innerHTML = `
       ${html}
-      <div style="margin-top:12px;">
+      <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn-ghost" data-action="open-summary" data-repo="${escapeHtml(item.fullName)}">📖 기능·사용법 요약</button>
         <a class="btn-primary" style="text-decoration:none;display:inline-flex;align-items:center;" href="${escapeHtml(item.htmlUrl)}" target="_blank" rel="noopener noreferrer">GitHub 열기 ↗</a>
       </div>
     `;
@@ -296,8 +427,8 @@ function applyTopbarState() {
 function updateSummaryBadge() {
   const badge = document.getElementById("collapsedQueryBadge");
   if (!badge) return;
-  const parts = [state.activeDate || getKSTDateString()];
-  if (state.activeTrack !== "all") parts.push(state.activeTrack);
+  const parts = [state.activeTrack === "archive" ? "아카이브 검색" : state.activeDate || getKSTDateString()];
+  if (state.activeTrack !== "all" && state.activeTrack !== "archive") parts.push(state.activeTrack);
   if (state.searchQuery.trim()) parts.push(`"${state.searchQuery.trim()}"`);
   badge.textContent = parts.join(" · ");
 }
@@ -322,14 +453,20 @@ function toggleFullscreen(forceExit = false) {
 async function openSettingsModal() {
   const dialog = document.getElementById("modalSettings");
   try {
-    const resp = await fetch("/api/preferences");
-    if (resp.ok) {
-      const prefs = await resp.json();
+    const [prefResp, stResp] = await Promise.all([fetch("/api/preferences"), fetch("/api/storage")]);
+    if (prefResp.ok) {
+      const prefs = await prefResp.json();
       document.getElementById("prefSummaryText").textContent =
-        `NAS 유사 ${Math.round((prefs.nasWeight || 0.7) * 100)}% · Gemini 확장 ${Math.round((prefs.geminiWeight || 0.3) * 100)}% · 매일 00:00 KST 발행`;
+        `카테고리별 최대 ${prefs.perCategoryCount || 5}개 · NAS ${Math.round((prefs.nasWeight || 0.7) * 100)}% / Gemini ${Math.round((prefs.geminiWeight || 0.3) * 100)}% + 유튜브 추천 · 매일 00:00 KST`;
       document.getElementById("trackListPreview").innerHTML = (prefs.tracks || [])
-        .map((t) => `<div class="track-row"><span>${escapeHtml(t.name)}</span><span>${t.trackType === "nas-match" ? "⭐ NAS" : "✨ Gemini"}</span></div>`)
+        .map((t) => `<div class="track-row"><span>${escapeHtml(t.name)}</span><span>${escapeHtml(trackLabel(t.trackType))}</span></div>`)
         .join("");
+    }
+    if (stResp.ok) {
+      const st = await stResp.json();
+      state.storageStats = st;
+      document.getElementById("storageStatsText").textContent =
+        `저장 현황: 일별 리스트 ${st.editionDays}일치 · 활성 스냅샷 폴더 ${st.snapshotDirs}개 (${st.snapshotFiles}파일, ${st.snapshotMB}MB)`;
     }
   } catch {}
   document.getElementById("adminAuthBox").classList.toggle("hidden", Boolean(state.adminToken));
@@ -349,13 +486,27 @@ async function handleAction(action, el) {
     toggleFullscreen(true);
   } else if (action === "set-track") {
     state.activeTrack = el.dataset.track || "all";
+    state.activeCategory = "all";
     document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.track === state.activeTrack));
     updateSummaryBadge();
-    renderCards();
+    if (state.activeTrack === "archive") {
+      await loadArchiveSearch();
+    } else {
+      renderCategoryChips();
+      renderCards();
+    }
   } else if (action === "set-category") {
     state.activeCategory = el.dataset.category || "all";
-    renderCategoryChips();
-    renderCards();
+    if (state.activeTrack === "archive") {
+      await loadArchiveSearch();
+    } else {
+      renderCategoryChips();
+      renderCards();
+    }
+  } else if (action === "open-summary") {
+    openSummaryModal(el.dataset.repo, el.dataset.date || "");
+  } else if (action === "close-summary") {
+    document.getElementById("modalSummary").close();
   } else if (action === "open-detail") {
     openDetail(el.dataset.repo);
   } else if (action === "close-detail") {
@@ -396,14 +547,14 @@ async function handleAction(action, el) {
       showToast("PIN이 일치하지 않습니다.");
     }
   } else if (action === "run-now") {
-    showToast("GitHub + Gemini 스냅샷 생성 중...");
+    showToast("카테고리별 5개 + 유튜브 추천 스냅샷 생성 중...");
     const resp = await fetch("/api/admin/run-now", {
       method: "POST",
       headers: {
         "content-type": "application/json",
         authorization: `Bearer ${state.adminToken}`,
       },
-      body: JSON.stringify({ date: state.activeDate || getKSTDateString() }),
+      body: JSON.stringify({ date: state.activeDate || getKSTDateString(), force: true }),
     });
     if (resp.status === 401) {
       state.adminToken = "";
@@ -417,6 +568,21 @@ async function handleAction(action, el) {
       document.getElementById("modalSettings").close();
       await loadDatesAndEdition("latest");
       showToast("✅ 최신 스냅샷 생성·발행 완료");
+    }
+  } else if (action === "prune-snapshots") {
+    const resp = await fetch("/api/admin/prune-snapshots", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${state.adminToken}`,
+      },
+      body: JSON.stringify({ keepDate: getKSTDateString() }),
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      state.storageStats = data.storage;
+      await openSettingsModal();
+      showToast(`🧹 과거 스냅샷 ${data.removedDates?.length || 0}건 정리 완료`);
     }
   } else if (action === "dismiss-whats-new") {
     localStorage.setItem("dismissed_update_version", APP_VERSION);
@@ -441,10 +607,16 @@ document.addEventListener("click", (e) => {
   handleAction(btn.dataset.action, btn);
 });
 
+let searchDebounce = null;
 document.getElementById("searchInput").addEventListener("input", (e) => {
   state.searchQuery = e.target.value;
   updateSummaryBadge();
-  renderCards();
+  if (state.activeTrack === "archive") {
+    clearTimeout(searchDebounce);
+    searchDebounce = setTimeout(loadArchiveSearch, 200);
+  } else {
+    renderCards();
+  }
 });
 
 document.getElementById("searchInput").addEventListener("keydown", (e) => {
@@ -455,6 +627,10 @@ document.getElementById("searchInput").addEventListener("keydown", (e) => {
 });
 
 document.getElementById("dateSelect").addEventListener("change", (e) => {
+  if (state.activeTrack === "archive") {
+    state.activeTrack = "all";
+    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.track === "all"));
+  }
   loadDatesAndEdition(e.target.value);
 });
 

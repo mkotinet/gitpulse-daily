@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="app-version" content="1.0.0">
+  <meta name="app-version" content="1.1.0">
   <meta name="theme-color" content="#0f172a">
   <title>GitPulse Daily · 내 성향 GitHub 매일 00:00 브리핑</title>
   <link rel="manifest" href="/manifest.json">
   <link rel="apple-touch-icon" href="/icons/icon-180.png">
-  <link rel="stylesheet" href="/static/style.css?v=1.0.0">
+  <link rel="stylesheet" href="/static/style.css?v=1.1.0">
 </head>
 <body>
   <!-- 접힘 시 노출되는 1행 미니멀 요약바 -->
@@ -30,8 +30,8 @@
       <div class="brand-block">
         <div class="brand-icon" aria-hidden="true">📡</div>
         <div>
-          <h1>GitPulse Daily <span class="ver-tag">v1.0.0</span></h1>
-          <p class="subtitle">DS1019+·DS920+ 성향 + Gemini 추천 · 매일 00:00 KST 스냅샷</p>
+          <h1>GitPulse Daily <span class="ver-tag">v1.1.0</span></h1>
+          <p class="subtitle">DS1019+·DS920+ 성향 + Gemini + 유튜브 추천 · 매일 00:00 KST</p>
         </div>
       </div>
 
@@ -55,7 +55,9 @@
         <button class="tab-btn active" type="button" data-action="set-track" data-track="all">전체</button>
         <button class="tab-btn" type="button" data-action="set-track" data-track="nas-match">내 NAS 유사 ⭐</button>
         <button class="tab-btn" type="button" data-action="set-track" data-track="gemini-expand">Gemini 확장 ✨</button>
+        <button class="tab-btn" type="button" data-action="set-track" data-track="youtube-pick">유튜브 추천 🎥</button>
         <button class="tab-btn" type="button" data-action="set-track" data-track="bookmarked">북마크 🔖</button>
+        <button class="tab-btn" type="button" data-action="set-track" data-track="archive">아카이브 검색 📚</button>
       </div>
       <div id="categoryChips" class="category-chips"></div>
     </div>
@@ -100,19 +102,23 @@
     </div>
     <div class="dialog-body">
       <div class="setting-group">
-        <h3>📊 추천 비율 (NAS 유사 vs Gemini 확장)</h3>
+        <h3>📊 추천 비율 &amp; 아카이브 용량 현황</h3>
         <p id="prefSummaryText" class="muted"></p>
+        <p id="storageStatsText" class="muted"></p>
         <div id="trackListPreview" class="track-preview-list"></div>
       </div>
       <div class="setting-group">
-        <h3>🔐 관리자 즉시 수집 / 백필 테스트</h3>
+        <h3>🔐 관리자 즉시 수집 / 스냅샷 정리</h3>
         <div id="adminAuthBox" class="admin-auth-box">
           <input id="adminPinInput" type="password" class="select-input" placeholder="관리자 PIN 입력">
           <button class="btn-primary" type="button" data-action="admin-login">인증</button>
         </div>
         <div id="adminControls" class="admin-controls hidden">
-          <button class="btn-primary" type="button" data-action="run-now">⚡ 지금 API 스냅샷 즉시 생성·발행</button>
-          <p class="muted">Mac이 켜져 있다면 Mac에서 <code>node mac-collector/collect.mjs --backfill</code> 실행 시 실제 ego-browser 화면으로 자동 업그레이드됩니다.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn-primary" type="button" data-action="run-now">⚡ 지금 스냅샷 새로 생성</button>
+            <button class="btn-ghost" type="button" data-action="prune-snapshots">🧹 과거 스냅샷 정리</button>
+          </div>
+          <p class="muted">과거 일자의 스냅샷 이미지는 자동 삭제되며 텍스트 추천 리스트(기능/사용법 포함)만 아카이브에 영구 보관됩니다.</p>
         </div>
       </div>
     </div>
@@ -121,10 +127,22 @@
     </div>
   </dialog>
 
+  <!-- 카드 앱 기능 및 사용법 요약 모달 -->
+  <dialog id="modalSummary" class="app-dialog" aria-label="앱 기능 및 사용 방법 요약">
+    <div class="dialog-header">
+      <h2 id="summaryModalTitle">📖 앱 기능 및 사용 방법</h2>
+      <button class="btn-sm" type="button" data-action="close-summary">닫기</button>
+    </div>
+    <div id="summaryModalBody" class="dialog-body"></div>
+    <div id="summaryModalActions" class="modal-actions">
+      <button class="btn-ghost" type="button" data-action="close-summary">닫기</button>
+    </div>
+  </dialog>
+
   <!-- 업데이트 보고창 모달 (AGENTS.md 제16원칙) -->
   <dialog id="modalWhatsNew" class="app-dialog" aria-label="새로운 기능 안내">
     <div class="dialog-header">
-      <h2>🚀 GitPulse Daily 업데이트 <span id="whatsNewVersionBadge" class="badge-pill">v1.0.0</span></h2>
+      <h2>🚀 GitPulse Daily 업데이트 <span id="whatsNewVersionBadge" class="badge-pill">v1.1.0</span></h2>
       <button class="btn-sm" type="button" data-action="dismiss-whats-new">닫기</button>
     </div>
     <div class="dialog-body">
@@ -137,6 +155,6 @@
   </dialog>
 
   <div id="toast" class="toast hidden" role="status"></div>
-  <script type="module" src="/static/app.js?v=1.0.0"></script>
+  <script type="module" src="/static/app.js?v=1.1.0"></script>
 </body>
 </html>

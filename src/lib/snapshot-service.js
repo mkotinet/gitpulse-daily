@@ -96,6 +96,9 @@ export function createSnapshotService({ store, githubClient, curator, onPublish 
         items: Array.from(itemMap.values()),
       };
       await store.saveEdition(dateStr, updated);
+      if (!payload.backfillOnly) {
+        await store.pruneOldSnapshots([dateStr]);
+      }
       await store.appendAuditLog({
         action: payload.backfillOnly ? "mac_backfill_ingest" : "mac_ego_ingest",
         date: dateStr,
@@ -160,11 +163,40 @@ export function createSnapshotService({ store, githubClient, curator, onPublish 
       return { action: "generated", edition };
     },
 
-    async publishEdition(dateStr) {
-      let edition = await store.getEdition(dateStr);
+    async publishEdition(dateStr, options = {}) {
+      let edition = options.force ? null : await store.getEdition(dateStr);
       if (!edition || !Array.isArray(edition.items) || edition.items.length === 0) {
-        const fb = await this.runFallbackIfMissing(dateStr);
-        edition = fb.edition;
+        if (options.force) {
+          const curated = await generateCuratedPool();
+          const freshItems = [];
+          for (const item of curated) {
+            let snapshotUrl = "";
+            const imgBuf = await githubClient.fetchOgPreview(item.fullName);
+            if (imgBuf) {
+              try {
+                snapshotUrl = await store.saveSnapshotImage(dateStr, item.fullName, "png", imgBuf);
+              } catch {}
+            }
+            freshItems.push({
+              ...item,
+              snapshotUrl,
+              snapshotSource: "nas-api-fallback",
+              capturedAt: getKSTTimestampString(),
+            });
+          }
+          edition = {
+            date: dateStr,
+            status: "ready",
+            mode: "nas-api-fallback",
+            createdAt: getKSTTimestampString(),
+            updatedAt: getKSTTimestampString(),
+            items: freshItems,
+          };
+          await store.saveEdition(dateStr, edition);
+        } else {
+          const fb = await this.runFallbackIfMissing(dateStr);
+          edition = fb.edition;
+        }
       }
 
       const published = {
@@ -174,6 +206,7 @@ export function createSnapshotService({ store, githubClient, curator, onPublish 
         updatedAt: getKSTTimestampString(),
       };
       await store.saveEdition(dateStr, published);
+      await store.pruneOldSnapshots([dateStr]);
       await store.appendAuditLog({
         action: "publish_edition",
         date: dateStr,

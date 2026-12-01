@@ -2,7 +2,8 @@ export const DEFAULT_PREFERENCES = {
   nasWeight: 0.7,
   geminiWeight: 0.3,
   minStars: 300,
-  maxItemsPerDay: 15,
+  perCategoryCount: 5,
+  maxItemsPerDay: 50,
   briefingHourKST: 0,
   briefingMinuteKST: 0,
   preferredLanguages: ["TypeScript", "JavaScript", "Python", "Go", "Rust", "Shell"],
@@ -97,6 +98,16 @@ export const DEFAULT_PREFERENCES = {
       keywords: ["pwa", "visualization", "chart", "canvas", "mermaid", "ui", "tailwind", "vanilla"],
       searchTerms: ["pwa offline web app", "interactive diagram visualization"],
     },
+    {
+      id: "youtube-github-picks",
+      name: "유튜브 추천 깃허브",
+      trackType: "youtube-pick",
+      weight: 0.95,
+      enabled: true,
+      nasAnchorApps: ["YouTube 테크 채널 추천"],
+      keywords: ["youtube", "tutorial", "homelab", "self-hosted", "open-source", "showcase"],
+      searchTerms: ["youtube homelab self-hosted docker", "featured on youtube open source"],
+    },
   ],
 };
 
@@ -156,6 +167,17 @@ export function scoreRepoHeuristic(repo, prefs = DEFAULT_PREFERENCES, feedback =
   const feedbackBonus = fb?.vote === "up" ? 15 : fb?.bookmarked ? 8 : 0;
 
   const totalScore = Math.round(Math.min(100, bestTrackScore + starBonus + langBonus + feedbackBonus));
+
+  if (repo.youtubeSource) {
+    return {
+      score: Math.max(totalScore, Math.round(Math.min(100, 76 + starBonus + feedbackBonus))),
+      excluded: false,
+      category: "유튜브 추천 깃허브",
+      trackId: "youtube-github-picks",
+      trackType: "youtube-pick",
+      matchedKeywords: bestKeywords.length > 0 ? bestKeywords : ["youtube"],
+    };
+  }
 
   return {
     score: totalScore,

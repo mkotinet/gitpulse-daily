@@ -120,3 +120,30 @@ test("scheduler triggers 23:55 fallback and 00:00 publish once per KST minute", 
 
   assert.deepEqual(calls, ["fallback:2026-12-02", "publish:2026-12-02"]);
 });
+
+test("publishEdition automatically prunes previous days' snapshot images to save disk space", async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "gitpulse-autoprun-"));
+  const store = createStore(tmp);
+
+  const oldImg = await store.saveSnapshotImage("2026-12-01", "owner/old", "webp", Buffer.from("OLD_BYTES"));
+  await store.saveEdition("2026-12-01", {
+    date: "2026-12-01",
+    status: "published",
+    items: [{ fullName: "owner/old", summaryKo: "기존 추천", snapshotUrl: oldImg, snapshotSource: "ego-browser" }],
+  });
+
+  const svc = createSnapshotService({
+    store,
+    githubClient: {
+      fetchTrendingCandidates: async () => [{ fullName: "owner/new", htmlUrl: "https://github.com/owner/new", stars: 900 }],
+      fetchOgPreview: async () => Buffer.from("NEW_OG"),
+    },
+    curator: async (c) => c.map((x) => ({ ...x, category: "홈랩·NAS 관리·포털", trackType: "nas-match", aiScore: 90 })),
+  });
+
+  await svc.publishEdition("2026-12-02");
+  await assert.rejects(() => fs.access(store.resolveSafeSnapshotPath(oldImg)));
+  const oldEd = await store.getEdition("2026-12-01");
+  assert.equal(oldEd.items[0].fullName, "owner/old");
+  assert.equal(oldEd.items[0].snapshotPruned, true);
+});

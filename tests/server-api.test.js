@@ -75,11 +75,21 @@ test("enforces collector auth, no-cache headers, and feedback persistence", asyn
     const fbJson = await fbRes.json();
     assert.equal(fbJson.feedback["mkotinet/homelab-tool"].vote, "up");
 
+    const archRes = await fetch(`${base}/api/archive/search?q=${encodeURIComponent("도커")}`);
+    assert.equal(archRes.status, 200);
+    const archJson = await archRes.json();
+    assert.equal(archJson.total, 1);
+    assert.equal(archJson.items[0].fullName, "mkotinet/homelab-tool");
+
+    const pruneUnauth = await fetch(`${base}/api/admin/prune-snapshots`, { method: "POST" });
+    assert.equal(pruneUnauth.status, 401);
+
     const idxRes = await fetch(`${base}/`);
     assert.equal(idxRes.status, 200);
     const html = await idxRes.text();
-    assert.match(html, /<meta name="app-version" content="1\.0\.0"/);
+    assert.match(html, /<meta name="app-version" content="1\.1\.0"/);
     assert.match(html, /id="modalWhatsNew"/);
+    assert.match(html, /id="modalSummary"/);
     assert.match(html, /id="btnToggleTopbar"/);
     assert.match(html, /id="btnFullscreen"/);
     assert.equal(/\bon(click|change|input|submit)=/i.test(html), false);
@@ -94,13 +104,13 @@ test("enforces collector auth, no-cache headers, and feedback persistence", asyn
     assert.equal(swRes.status, 200);
     assert.equal(swRes.headers.get("service-worker-allowed"), "/");
     const swText = await swRes.text();
-    assert.match(swText, /gitpulse-v1\.0\.0/);
+    assert.match(swText, /gitpulse-v1\.1\.0/);
 
     const appJsRes = await fetch(`${base}/static/app.js`);
     assert.equal(appJsRes.status, 200);
     const appJs = await appJsRes.text();
     assert.equal(/\bon(click|change|input|submit)=/i.test(appJs), false);
-    assert.match(appJs, /APP_VERSION\s*=\s*"1\.0\.0"/);
+    assert.match(appJs, /APP_VERSION\s*=\s*"1\.1\.0"/);
   } finally {
     server.close();
   }
