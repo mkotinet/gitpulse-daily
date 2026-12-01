@@ -74,6 +74,33 @@ test("enforces collector auth, no-cache headers, and feedback persistence", asyn
     assert.equal(fbRes.status, 200);
     const fbJson = await fbRes.json();
     assert.equal(fbJson.feedback["mkotinet/homelab-tool"].vote, "up");
+
+    const idxRes = await fetch(`${base}/`);
+    assert.equal(idxRes.status, 200);
+    const html = await idxRes.text();
+    assert.match(html, /<meta name="app-version" content="1\.0\.0"/);
+    assert.match(html, /id="modalWhatsNew"/);
+    assert.match(html, /id="btnToggleTopbar"/);
+    assert.match(html, /id="btnFullscreen"/);
+    assert.equal(/\bon(click|change|input|submit)=/i.test(html), false);
+
+    const mfRes = await fetch(`${base}/manifest.json`);
+    assert.equal(mfRes.status, 200);
+    assert.match(mfRes.headers.get("cache-control") || "", /no-store/);
+    const mf = await mfRes.json();
+    assert.equal(mf.start_url, "/?pwa=1");
+
+    const swRes = await fetch(`${base}/sw.js`);
+    assert.equal(swRes.status, 200);
+    assert.equal(swRes.headers.get("service-worker-allowed"), "/");
+    const swText = await swRes.text();
+    assert.match(swText, /gitpulse-v1\.0\.0/);
+
+    const appJsRes = await fetch(`${base}/static/app.js`);
+    assert.equal(appJsRes.status, 200);
+    const appJs = await appJsRes.text();
+    assert.equal(/\bon(click|change|input|submit)=/i.test(appJs), false);
+    assert.match(appJs, /APP_VERSION\s*=\s*"1\.0\.0"/);
   } finally {
     server.close();
   }
